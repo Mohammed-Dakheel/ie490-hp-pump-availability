@@ -1,426 +1,433 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HP Pump Unit Availability Tool - IE 490 Lab</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SWRO HP Pump Availability | IE 490 Lab</title>
 <!--
-  IE 490 - Maintenance Engineering | Lab Work Assignment
-  HP Pump Unit Availability Tool (SWRO desalination train)
+  KSU - IE 490 Maintenance Engineering - Lab Work Assignment
+  Availability tool for the high-pressure (HP) pump unit of one SWRO desalination train.
 
-  What the tool does
-    1) Takes the reliability and maintenance data of each part of the HP pump unit
-       (MTBF or failure rate, active repair time MTTR, waiting delay per failure)
-       and the preventive maintenance (PM) plan.
-    2) Computes three standard availability measures:
-         Inherent    Ai = MTBF / (MTBF + MTTR)        corrective repair only
-         Achieved    Aa = MTBM / (MTBM + M)           repair + planned PM
-         Operational Ao = MTBM / (MTBM + MDT)         repair + PM + waiting (spares, permits)
-    3) Shows where the downtime comes from, checks the result against a target,
-       and compares two scenarios: current practice vs. after the RCM tasks.
-
-  The unit is a series system: if any part fails, the pump unit stops.
-  How to run: open this file in any web browser. Nothing to install.
+  Inputs per part : MTBF (or failure rate), hands-on repair time MTTR, waiting time before repair
+  Unit inputs     : PM interval, PM stop length, availability target
+  Outputs         : Ai = MTBF/(MTBF+MTTR)   inherent   (repairs only)
+                    Aa = MTBM/(MTBM+Mbar)   achieved   (repairs + planned PM)
+                    Ao = MTBM/(MTBM+MDT)    operational (repairs + PM + waiting)
+                    yearly time split, priority list of parts, current vs after-RCM comparison
+  The seven parts are in series, so the pump unit stops whenever one of them fails.
+  Runs in any browser; no installation and no server needed.
 -->
 <style>
-  :root { color-scheme: light; --ink:#16323a; --teal:#0f6b73; --teal2:#14919b; --soft:#e8f4f5; --line:#cfdfe1;
-          --repair:#14919b; --pm:#8a9ba8; --wait:#e0882b; --ok:#2e7d32; --bad:#c0392b; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:"Segoe UI", Arial, sans-serif; color:#1f2a2e; background:#f3f7f8; }
-  header { background:var(--ink); color:#fff; padding:18px 28px; }
-  header h1 { margin:0; font-size:22px; font-weight:600; }
-  header p { margin:5px 0 0; font-size:13px; opacity:.8; }
-  main { max-width:1200px; margin:0 auto; padding:18px 22px 40px; }
-  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 20px; margin-bottom:16px; }
-  h2 { margin:0 0 12px; font-size:17px; color:var(--ink); }
-  h2 .n { display:inline-block; width:24px; height:24px; line-height:24px; text-align:center; border-radius:50%;
-          background:var(--teal); color:#fff; font-size:13px; margin-right:8px; }
-  h3 { font-size:14.5px; color:var(--ink); margin:16px 0 8px; }
-  .row { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; }
-  label { display:block; font-size:12.5px; color:#4a5a60; margin-bottom:3px; }
-  input, select { font-size:14px; padding:6px 8px; border:1px solid #b5c7ca; border-radius:6px; width:120px; }
-  input.bad { border-color:var(--bad); background:#fdecea; }
-  button { font-size:13.5px; padding:7px 14px; border:1px solid var(--teal); border-radius:6px; background:var(--teal);
-           color:#fff; cursor:pointer; }
-  button.ghost { background:#fff; color:var(--teal); }
-  .tabs { display:inline-flex; border:1px solid var(--teal); border-radius:8px; overflow:hidden; }
-  .tabs button { border:none; border-radius:0; background:#fff; color:var(--teal); padding:8px 16px; }
-  .tabs button.on { background:var(--teal); color:#fff; }
-  table { border-collapse:collapse; width:100%; font-size:13px; }
-  th, td { border:1px solid var(--line); padding:5px 6px; text-align:center; }
-  th { background:var(--soft); color:var(--ink); font-weight:600; }
-  th.out, td.out { background:#f7fafa; }
-  td input, td select { width:100%; padding:4px 5px; font-size:13px; }
-  td select { min-width:72px; }
-  td.out { white-space:nowrap; }
-  td.name input { text-align:left; }
-  .cards { display:flex; flex-wrap:wrap; gap:12px; }
-  .card { flex:1 1 200px; background:var(--soft); border-radius:8px; padding:12px 14px; }
-  .card .k { font-size:12.5px; color:#4a5a60; }
-  .card .v { font-size:26px; font-weight:600; color:var(--ink); margin:2px 0; }
-  .card .f { font-size:12px; color:#5b6b70; font-family:Consolas, monospace; }
-  .card.main { background:var(--ink); } .card.main .k, .card.main .f { color:#cfe3e6; } .card.main .v { color:#fff; }
-  .pill { display:inline-block; padding:3px 10px; border-radius:12px; color:#fff; font-size:13px; font-weight:600; }
-  .formula { font-family:Consolas, monospace; font-size:13px; background:#fafcfc; border-left:3px solid var(--teal2);
-             padding:8px 12px; margin-top:12px; line-height:1.7; }
-  .msg { color:var(--bad); font-size:13px; margin-top:8px; }
-  .note { font-size:12.5px; color:#5b6b70; margin-top:8px; }
-  .ladder { display:flex; height:30px; border-radius:6px; overflow:hidden; margin-top:6px; font-size:12px; color:#fff; }
-  .ladder div { display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden; }
-  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:12.5px; margin-top:6px; }
-  .legend span::before { content:""; display:inline-block; width:11px; height:11px; border-radius:2px; margin-right:5px;
-                         vertical-align:-1px; background:var(--c); }
-  .bar-row { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:13px; }
-  .bar-row .lbl { width:190px; text-align:right; flex-shrink:0; }
-  .bar-row .track { flex:1; display:flex; height:18px; }
-  .bar-row .track i { display:block; height:100%; }
-  .bar-row .val { width:150px; flex-shrink:0; }
-  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  ul { margin:6px 0; padding-left:20px; } li { margin:6px 0; font-size:14px; }
-  @media (max-width:800px) { .grid2 { grid-template-columns:1fr; } .bar-row .lbl { width:110px; } .bar-row .val { width:110px; }
-                             .tablewrap { overflow-x:auto; } }
-  @media print { button, .noprint { display:none; } body { background:#fff; } section { break-inside:avoid; } }
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --night:#10263b; --sea:#1d6fa5; --sea-lt:#e6f0f7; --sand:#f6f3ec; --edge:#d5dde5; --txt:#22313f; --muted:#64748b;
+    --c-run:#10263b; --c-fix:#1d6fa5; --c-pm:#9aa9b8; --c-wait:#d9822b; --good:#2f8f4e; --poor:#c2410c;
+  }
+  html { font: 15px/1.45 Inter, system-ui, -apple-system, "Helvetica Neue", Roboto, sans-serif; color: var(--txt); background: var(--sand); }
+  body { margin: 0; }
+  .top { background: linear-gradient(90deg, var(--night), #1b3d5c); color: #fff; padding: 22px 32px 18px; }
+  .top b { display: block; font-size: 23px; letter-spacing: .2px; }
+  .top span { font-size: 13px; color: #b9cde0; }
+  .wrap { max-width: 1160px; margin: 0 auto; padding: 20px 20px 48px; }
+  .panel { background: #fff; border: 1px solid var(--edge); border-left: 5px solid var(--sea); border-radius: 6px;
+           padding: 16px 22px 18px; margin: 0 0 18px; }
+  .panel > h2 { font-size: 16px; margin: 0 0 14px; color: var(--night); text-transform: uppercase; letter-spacing: .6px; }
+  .panel > h2 small { text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 20px; align-items: end; }
+  .fields label { font-size: 12.5px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input, select { font: inherit; font-size: 14px; padding: 6px 9px; border: 1px solid #b8c4d0; border-radius: 4px; width: 100%; background: #fff; }
+  input.wrong { border-color: var(--poor); background: #fff1ea; }
+  .switch { display: flex; border: 1px solid var(--sea); border-radius: 4px; overflow: hidden; }
+  .switch button { flex: 1; border: 0; padding: 8px 10px; background: #fff; color: var(--sea); font: inherit; font-size: 14px; cursor: pointer; }
+  .switch button.active { background: var(--sea); color: #fff; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 12px; }
+  .actions button, .del { font: inherit; font-size: 13.5px; padding: 6px 13px; border-radius: 4px; cursor: pointer;
+                          border: 1px solid var(--sea); background: var(--sea-lt); color: var(--night); }
+  .del { padding: 3px 9px; background: #fff; border-color: #c9d3dc; color: var(--muted); }
+  .grid-scroll { overflow-x: auto; }
+  table.parts, table.plain { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  .parts th, .plain th { background: var(--night); color: #fff; font-weight: 500; padding: 7px 6px; font-size: 12.5px; }
+  .parts td, .plain td { border-bottom: 1px solid var(--edge); padding: 5px 6px; text-align: center; }
+  .parts td.calc { color: var(--night); background: #f8fafc; white-space: nowrap; }
+  .parts td:first-child input { text-align: left; min-width: 180px; }
+  .parts td input { min-width: 74px; }
+  .parts td select { min-width: 88px; }
+  .plain td:first-child { text-align: left; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 10px 0 0; }
+  .problems { color: var(--poor); font-size: 13.5px; margin: 10px 0 0; }
+  .summary { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: center; }
+  .gauge text { font-family: inherit; }
+  .meters > div { margin: 0 0 14px; }
+  .meters .head { display: flex; justify-content: space-between; font-size: 14px; }
+  .meters .head em { font-style: normal; font-weight: 700; font-size: 17px; color: var(--night); }
+  .meters .track { position: relative; height: 12px; background: #e9eef3; border-radius: 6px; margin-top: 4px; }
+  .meters .fill { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--sea); }
+  .meters .goal { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--poor); }
+  .meters .scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .yearbar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; margin: 6px 0; }
+  .key { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+  .key i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .workings { font: 13px/1.75 "JetBrains Mono", Menlo, Consolas, monospace; background: var(--sea-lt); padding: 10px 14px;
+              border-radius: 4px; margin-top: 14px; overflow-x: auto; }
+  .tag { display: inline-block; padding: 2px 9px; border-radius: 3px; font-size: 12px; color: #fff; white-space: nowrap; }
+  .t-wait { background: var(--c-wait); } .t-long { background: var(--c-fix); } .t-often { background: #6b4fa0; }
+  .side { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; }
+  h3 { font-size: 14.5px; margin: 18px 0 8px; color: var(--night); }
+  @media (max-width: 820px) { .summary, .side { grid-template-columns: 1fr; } .top { padding: 18px; } }
+  @media print { .screen-only { display: none !important; } html { background: #fff; } .panel { break-inside: avoid; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>HP Pump Unit Availability Tool</h1>
-  <p>SWRO desalination train &nbsp;|&nbsp; IE 490 Maintenance Engineering - Lab Work &nbsp;|&nbsp;
-     Inherent, achieved and operational availability</p>
-</header>
-<main>
+<div class="top">
+  <b>SWRO High-Pressure Pump Unit &mdash; Availability Tool</b>
+  <span>IE 490 Maintenance Engineering, Lab Work &middot; inherent, achieved and operational availability &middot; current practice vs. after RCM</span>
+</div>
 
-<!-- ================= 1. SETTINGS ================= -->
-<section>
-  <h2><span class="n">1</span>Scenario and settings</h2>
-  <div class="row">
-    <div><label>Scenario being edited</label>
-      <div class="tabs noprint">
-        <button id="tab0" onclick="pick(0)">Current practice</button>
-        <button id="tab1" onclick="pick(1)">After RCM tasks</button>
-      </div></div>
-    <div><label>Target availability Ao (%)</label><input id="target" type="number" step="0.1" value="98" oninput="run()"></div>
-    <div><label>PM interval (operating h)</label><input id="pmInt" type="number" oninput="setPM('interval',this)"></div>
-    <div><label>PM stop duration (h)</label><input id="pmDur" type="number" oninput="setPM('duration',this)"></div>
-  </div>
-  <p class="note">Each scenario keeps its own table and PM plan. Planned PM every 4,380 h matches the seal replacement
-     interval from our RCM study, so the unit has two planned stops a year. Set the PM duration to 0 to leave PM out.</p>
-</section>
+<div class="wrap">
 
-<!-- ================= 2. INPUT TABLE ================= -->
-<section>
-  <h2><span class="n">2</span>Parts of the HP pump unit (all in series)</h2>
-  <div class="row noprint" style="margin-bottom:10px">
-    <button onclick="addRow()">+ Add part</button>
-    <button class="ghost" onclick="resetScenario()">Reset this scenario</button>
-    <button class="ghost" onclick="downloadCSV()">Download results (CSV for Excel)</button>
+<!-- STEP A: scenario and unit settings -->
+<div class="panel">
+  <h2>A. Scenario and unit settings</h2>
+  <div class="fields">
+    <div class="screen-only"><label>Scenario shown below</label>
+      <div class="switch"><button id="sw0" onclick="showScenario(0)">Current practice</button><button id="sw1" onclick="showScenario(1)">After RCM tasks</button></div></div>
+    <div><label>Availability target for A<sub>o</sub> (%)</label><input id="goal" type="number" step="0.1" value="98" oninput="refresh()"></div>
+    <div><label>Operating hours between planned PM stops</label><input id="pmEvery" type="number" oninput="editPm('every', this)"></div>
+    <div><label>Length of one PM stop (h)</label><input id="pmHours" type="number" oninput="editPm('hours', this)"></div>
   </div>
-  <div class="tablewrap">
-  <table>
-    <thead><tr>
-      <th style="width:21%">Part</th><th>Input</th><th>MTBF (h) or &lambda; (/h)</th>
-      <th>Active repair MTTR (h)</th><th>Waiting per failure (h)</th>
-      <th class="out">MTBF (h)</th><th class="out">A<sub>i</sub> of part</th><th class="out">Failures / yr</th>
-      <th class="out">Downtime (h/yr)</th><th class="noprint"></th>
-    </tr></thead>
-    <tbody id="tbody"></tbody>
+  <p class="hint">The two scenarios keep separate inputs. A PM stop every 4,380 operating hours lines up with the seal replacement interval chosen in our RCM study (two stops a year). A PM length of 0 removes PM from the model.</p>
+</div>
+
+<!-- STEP B: parts of the pump unit -->
+<div class="panel">
+  <h2>B. Parts of the pump unit <small>series arrangement: one failed part stops the unit</small></h2>
+  <div class="actions screen-only">
+    <button onclick="newPart()">Add a part</button>
+    <button onclick="restoreDefaults()">Restore default data</button>
+    <button onclick="exportCsv()">Export both scenarios (.csv)</button>
+  </div>
+  <div class="grid-scroll">
+  <table class="parts">
+    <thead><tr><th>Part</th><th>Given as</th><th>MTBF (h) / &lambda; (1/h)</th><th>Repair time MTTR (h)</th><th>Waiting per failure (h)</th>
+      <th>MTBF (h)</th><th>A<sub>i</sub> of the part</th><th>Stops per year</th><th>Hours lost per year</th><th class="screen-only"></th></tr></thead>
+    <tbody id="rows"></tbody>
   </table>
   </div>
-  <div class="msg" id="msg"></div>
-  <p class="note">MTTR is the hands-on repair time. "Waiting" is the time the unit stands still before the repair can start
-     (spare parts, permits, a specialist). Default data: our IE 490 RCM study (OREDA, IEEE Std 493 and RO-plant literature).</p>
-</section>
+  <div class="problems" id="problems"></div>
+  <p class="hint">Repair time = hands-on work. Waiting = time the unit is down before work can start (spare part, permit, specialist). Default numbers: Appendix D of our IE 490 RCM study.</p>
+</div>
 
-<!-- ================= 3. RESULTS ================= -->
-<section id="results">
-  <h2><span class="n">3</span>Availability results - <span id="scName"></span></h2>
-  <div class="cards">
-    <div class="card"><div class="k">Inherent availability A<sub>i</sub></div><div class="v" id="Ai">-</div>
-      <div class="f">MTBF / (MTBF + MTTR)</div></div>
-    <div class="card"><div class="k">Achieved availability A<sub>a</sub></div><div class="v" id="Aa">-</div>
-      <div class="f">MTBM / (MTBM + M&#772;)</div></div>
-    <div class="card main"><div class="k">Operational availability A<sub>o</sub></div><div class="v" id="Ao">-</div>
-      <div class="f">MTBM / (MTBM + MDT)</div></div>
-    <div class="card"><div class="k">Against target</div><div class="v"><span class="pill" id="pill">-</span></div>
-      <div class="f" id="gap"></div></div>
+<!-- STEP C: availability -->
+<div class="panel">
+  <h2>C. Availability of the pump unit <small id="scenarioName"></small></h2>
+  <div class="summary">
+    <svg class="gauge" id="gauge" viewBox="0 0 300 180" width="300" height="180" role="img" aria-label="Operational availability gauge"></svg>
+    <div class="meters" id="meters"></div>
   </div>
+  <h3>One year of 8,760 hours</h3>
+  <div class="yearbar" id="yearbar"></div>
+  <div class="key" id="yearkey"></div>
+  <div class="workings" id="workings"></div>
+</div>
 
-  <h3>Where the time goes (per calendar year of 8,760 h)</h3>
-  <div class="ladder" id="ladder"></div>
-  <div class="legend" id="ladderLegend"></div>
+<!-- STEP D: priority list -->
+<div class="panel">
+  <h2>D. Where the hours go and what to fix first</h2>
+  <svg id="chart" width="100%" role="img" aria-label="Hours lost per part"></svg>
+  <div class="key"><span><i style="background:var(--c-fix)"></i>Repair</span><span><i style="background:var(--c-wait)"></i>Waiting</span><span><i style="background:var(--c-pm)"></i>Planned PM</span></div>
+  <h3>Priority list</h3>
+  <div class="grid-scroll"><table class="plain" id="priority"></table></div>
+  <p class="hint" id="waitNote"></p>
+</div>
 
-  <div class="formula" id="formula"></div>
-</section>
-
-<!-- ================= 4. DOWNTIME BY PART ================= -->
-<section>
-  <h2><span class="n">4</span>Downtime by part and recommendations</h2>
-  <div id="bars"></div>
-  <div class="legend"><span style="--c:var(--repair)">Repair</span><span style="--c:var(--wait)">Waiting</span>
-    <span style="--c:var(--pm)">Planned PM</span></div>
-  <h3>What to do first</h3>
-  <ul id="advice"></ul>
-</section>
-
-<!-- ================= 5. COMPARISON ================= -->
-<section>
-  <h2><span class="n">5</span>Current practice vs. after RCM tasks</h2>
-  <div class="grid2">
-    <div><table id="cmp"></table></div>
-    <div id="cmpBars"></div>
+<!-- STEP E: scenario comparison -->
+<div class="panel">
+  <h2>E. Current practice vs. after RCM tasks</h2>
+  <div class="side">
+    <table class="plain" id="versus"></table>
+    <svg id="versusChart" width="100%" role="img" aria-label="Availability of both scenarios"></svg>
   </div>
-  <p class="note">Both scenarios are calculated at the same time, so any change in either table updates this comparison.</p>
-</section>
+</div>
 
-</main>
+</div>
+
 <script>
-// ================= DEFAULT DATA (IE 490 RCM study, Appendix D) =================
-// Current: total repair time split into active repair + waiting (mostly spares).
-// After RCM: MTBF improved by the RCM tasks, critical spares kept on site.
-const DEFAULTS = [
-  { name: "Current practice", pm: { interval: 4380, duration: 24 }, parts: [
-    { name: "HP pump mechanical seal", type: "mtbf", val: 3000,  mttr: 18,  wait: 22 },
-    { name: "HP pump bearings",        type: "mtbf", val: 9000,  mttr: 48,  wait: 96 },
-    { name: "Impeller and wear rings", type: "mtbf", val: 20000, mttr: 120, wait: 48 },
-    { name: "Pump-motor coupling",     type: "mtbf", val: 25000, mttr: 10,  wait: 6 },
-    { name: "Motor bearings",          type: "mtbf", val: 15000, mttr: 36,  wait: 36 },
-    { name: "Motor stator winding",    type: "mtbf", val: 60000, mttr: 72,  wait: 264 },
-    { name: "Variable frequency drive",type: "mtbf", val: 8000,  mttr: 12,  wait: 12 } ] },
-  { name: "After RCM tasks", pm: { interval: 4380, duration: 24 }, parts: [
-    { name: "HP pump mechanical seal", type: "mtbf", val: 13946, mttr: 18,  wait: 2 },
-    { name: "HP pump bearings",        type: "mtbf", val: 20000, mttr: 48,  wait: 4 },
-    { name: "Impeller and wear rings", type: "mtbf", val: 30000, mttr: 120, wait: 8 },
-    { name: "Pump-motor coupling",     type: "mtbf", val: 40000, mttr: 10,  wait: 1 },
-    { name: "Motor bearings",          type: "mtbf", val: 30000, mttr: 36,  wait: 2 },
-    { name: "Motor stator winding",    type: "mtbf", val: 75000, mttr: 72,  wait: 8 },
-    { name: "Variable frequency drive",type: "mtbf", val: 12000, mttr: 12,  wait: 1 } ] },
+/* ---------- Default data: IE 490 RCM study, Appendix D (hours) ----------
+   Current practice : total repair time split into hands-on repair + waiting (mostly spares).
+   After RCM tasks  : better MTBF from the RCM tasks, critical spares held on site.            */
+const DEFAULT_DATA = [
+  { title: "Current practice", pm: { every: 4380, hours: 24 }, parts: [
+    ["HP pump mechanical seal",  3000, 18, 22], ["HP pump bearings",        9000, 48, 96],
+    ["Impeller and wear rings", 20000, 120, 48], ["Pump-motor coupling",    25000, 10, 6],
+    ["Motor bearings",          15000, 36, 36], ["Motor stator winding",    60000, 72, 264],
+    ["Variable frequency drive", 8000, 12, 12] ] },
+  { title: "After RCM tasks", pm: { every: 4380, hours: 24 }, parts: [
+    ["HP pump mechanical seal", 13946, 18, 2], ["HP pump bearings",        20000, 48, 4],
+    ["Impeller and wear rings", 30000, 120, 8], ["Pump-motor coupling",    40000, 10, 1],
+    ["Motor bearings",          30000, 36, 2], ["Motor stator winding",    75000, 72, 8],
+    ["Variable frequency drive",12000, 12, 1] ] },
 ];
-const YEAR = 8760;                       // calendar hours per year (continuous plant)
-const copy = (o) => JSON.parse(JSON.stringify(o));
-let sc = copy(DEFAULTS);                 // the two scenarios being edited
-let cur = 0;                             // which scenario is shown in sections 2-4
-const $ = (id) => document.getElementById(id);
-const fmt = (x, d) => x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-const pct = (a, d = 2) => fmt(a * 100, d) + " %";
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const HOURS_PER_YEAR = 8760;
 
-// ================= THE AVAILABILITY MODEL =================
-// One part: A = MTBF / (MTBF + MTTR)
-function availability(mtbf, mttr) { return mtbf / (mtbf + mttr); }
+// Each part is stored as { name, kind: "mtbf" | "rate", value, repair, wait }
+function fromDefaults(i) {
+  const d = DEFAULT_DATA[i];
+  return { title: d.title, pm: { ...d.pm },
+           parts: d.parts.map(([name, mtbf, repair, wait]) => ({ name, kind: "mtbf", value: mtbf, repair, wait })) };
+}
+const scenarios = [fromDefaults(0), fromDefaults(1)];
+let shown = 0;
 
-// Whole unit (series): failure rates add up, repair times are weighted by failure rate.
-function evaluate(s) {
-  const parts = s.parts.map((p) => {
-    const mtbf = p.type === "mtbf" ? p.val : 1 / p.val;      // MTBF = 1 / lambda
-    return { ...p, mtbf, lam: 1 / mtbf, Ai: availability(mtbf, p.mttr) };
+/* ---------- Small helpers ---------- */
+const byId = (id) => document.getElementById(id);
+const num = (x, dp) => Number(x).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const asPct = (a, dp = 2) => num(100 * a, dp) + "%";
+function safe(text) { const d = document.createElement("div"); d.textContent = text; return d.innerHTML; }
+
+/* ---------- Availability model ---------- */
+// Inherent availability of one part: A = MTBF / (MTBF + MTTR)
+const inherent = (mtbf, mttr) => mtbf / (mtbf + mttr);
+
+function computeUnit(sc) {
+  const parts = sc.parts.map((p) => {
+    const mtbf = p.kind === "rate" ? 1 / p.value : p.value;          // MTBF = 1 / failure rate
+    return { ...p, mtbf, rate: 1 / mtbf, Ai: inherent(mtbf, p.repair) };
   });
-  const lam   = parts.reduce((t, p) => t + p.lam, 0);                 // unit failure rate (per operating h)
-  const rep   = parts.reduce((t, p) => t + p.lam * p.mttr, 0);        // repair hours per operating hour
-  const wait  = parts.reduce((t, p) => t + p.lam * p.wait, 0);        // waiting hours per operating hour
-  const fpm   = s.pm.duration > 0 ? 1 / s.pm.interval : 0;            // PM stops per operating hour
-  const pm    = fpm * s.pm.duration;                                  // PM hours per operating hour
+  // Series unit: failure rates add up; times are weighted by how often each part fails
+  const rate     = parts.reduce((s, p) => s + p.rate, 0);              // failures per operating hour
+  const repairPH = parts.reduce((s, p) => s + p.rate * p.repair, 0);   // repair hours per operating hour
+  const waitPH   = parts.reduce((s, p) => s + p.rate * p.wait, 0);     // waiting hours per operating hour
+  const pmRate   = sc.pm.hours > 0 ? 1 / sc.pm.every : 0;              // PM stops per operating hour
+  const pmPH     = pmRate * sc.pm.hours;                               // PM hours per operating hour
 
-  const MTBF = 1 / lam;                       // unit MTBF
-  const MTTR = rep / lam;                     // unit MTTR (failure-rate weighted)
-  const MTBM = 1 / (lam + fpm);               // mean time between any maintenance (corrective or PM)
-  const Mbar = (rep + pm) / (lam + fpm);      // mean active maintenance time
-  const MDT  = (rep + pm + wait) / (lam + fpm); // mean maintenance downtime incl. waiting
+  const u = {};
+  u.MTBF = 1 / rate;
+  u.MTTR = repairPH / rate;
+  u.MTBM = 1 / (rate + pmRate);
+  u.Mbar = (repairPH + pmPH) / (rate + pmRate);
+  u.MDT  = (repairPH + pmPH + waitPH) / (rate + pmRate);
+  u.Ai = inherent(u.MTBF, u.MTTR);
+  u.Aa = u.MTBM / (u.MTBM + u.Mbar);
+  u.Ao = u.MTBM / (u.MTBM + u.MDT);
 
-  const Ai = availability(MTBF, MTTR);
-  const Aa = MTBM / (MTBM + Mbar);
-  const Ao = MTBM / (MTBM + MDT);
-
-  // Per calendar year: the unit runs Ao x 8,760 h; failures and downtime happen while it runs.
-  const up = Ao * YEAR;
-  parts.forEach((p) => { p.fy = up * p.lam; p.rep = p.fy * p.mttr; p.waitH = p.fy * p.wait; p.dt = p.rep + p.waitH; });
-  return { parts, lam, rep, wait, fpm, pm, MTBF, MTTR, MTBM, Mbar, MDT, Ai, Aa, Ao, up,
-           F: up * lam, R: up * rep, W: up * wait, P: up * pm };
-}
-
-// ================= INPUT CHECKS =================
-function check(s, show) {
-  const errs = [];
-  s.parts.forEach((p, i) => {
-    const bad = { v: !(p.val > 0), m: !(p.mttr >= 0), w: !(p.wait >= 0) };
-    if (show) { ["v", "m", "w"].forEach((k) => $(k + i).classList.toggle("bad", bad[k])); }
-    const e = [];
-    if (bad.v) e.push((p.type === "mtbf" ? "MTBF" : "failure rate") + " must be more than 0");
-    if (bad.m) e.push("MTTR cannot be negative or empty");
-    if (bad.w) e.push("waiting time cannot be negative or empty");
-    if (e.length) errs.push(`Row ${i + 1} (${esc(p.name)}): ${e.join(", ")}.`);
+  // Yearly figures: the unit runs Ao x 8,760 h and can only fail while running
+  u.run = u.Ao * HOURS_PER_YEAR;
+  u.stops = u.run * rate; u.repair = u.run * repairPH; u.pm = u.run * pmPH; u.wait = u.run * waitPH;
+  u.lost = u.repair + u.pm + u.wait;
+  parts.forEach((p) => {
+    p.stops = u.run * p.rate; p.repairH = p.stops * p.repair; p.waitH = p.stops * p.wait; p.lost = p.repairH + p.waitH;
+    // Ao if this part never had to wait
+    p.AoNoWait = 1 / (1 + repairPH + pmPH + waitPH - p.rate * p.wait);
   });
-  if (!(s.pm.duration >= 0)) errs.push("PM stop duration cannot be negative or empty.");
-  if (s.pm.duration > 0 && !(s.pm.interval > 0)) errs.push("PM interval must be more than 0.");
-  if (!s.parts.length) errs.push("Add at least one part.");
-  return errs;
+  Object.assign(u, { parts, rate, repairPH, waitPH, pmRate, pmPH });
+  return u;
 }
 
-// ================= TABLE =================
-function drawTable() {
-  const s = sc[cur];
-  $("tbody").innerHTML = s.parts.map((p, i) => `<tr>
-    <td class="name"><input value="${esc(p.name)}" oninput="setVal(${i},'name',this)"></td>
-    <td><select onchange="setVal(${i},'type',this)">
-      <option value="mtbf" ${p.type === "mtbf" ? "selected" : ""}>MTBF</option>
-      <option value="lambda" ${p.type === "lambda" ? "selected" : ""}>&lambda;</option></select></td>
-    <td><input id="v${i}" type="number" value="${p.val}" step="any" oninput="setVal(${i},'val',this)"></td>
-    <td><input id="m${i}" type="number" value="${p.mttr}" step="any" oninput="setVal(${i},'mttr',this)"></td>
-    <td><input id="w${i}" type="number" value="${p.wait}" step="any" oninput="setVal(${i},'wait',this)"></td>
-    <td class="out" id="o_mtbf${i}">-</td><td class="out" id="o_a${i}">-</td>
-    <td class="out" id="o_f${i}">-</td><td class="out" id="o_d${i}">-</td>
-    <td class="noprint"><button class="ghost" onclick="removeRow(${i})" title="Remove">&times;</button></td></tr>`).join("");
-  $("pmInt").value = s.pm.interval; $("pmDur").value = s.pm.duration;
-  $("tab0").classList.toggle("on", cur === 0); $("tab1").classList.toggle("on", cur === 1);
-  $("scName").textContent = s.name;
+/* ---------- Input checking ---------- */
+function findProblems(sc, mark) {
+  const list = [];
+  sc.parts.forEach((p, i) => {
+    const bad = { val: !(p.value > 0), rep: !(p.repair >= 0), wt: !(p.wait >= 0) };
+    if (mark) for (const k in bad) byId(k + i).classList.toggle("wrong", bad[k]);
+    const what = [];
+    if (bad.val) what.push(p.kind === "rate" ? "a failure rate above zero" : "an MTBF above zero");
+    if (bad.rep) what.push("a repair time of zero or more");
+    if (bad.wt) what.push("a waiting time of zero or more");
+    if (what.length) list.push(`${safe(p.name)} (line ${i + 1}) needs ${what.join(" and ")}.`);
+  });
+  if (!(sc.pm.hours >= 0)) list.push("The PM stop length must be zero or more.");
+  if (sc.pm.hours > 0 && !(sc.pm.every > 0)) list.push("The PM interval must be above zero.");
+  if (!sc.parts.length) list.push("The unit has no parts. Add at least one.");
+  return list;
 }
-function setVal(i, key, el) {
-  const p = sc[cur].parts[i];
-  if (key === "type" && el.value !== p.type && p.val > 0) p.val = +(1 / p.val).toPrecision(6); // keep same MTBF
-  p[key] = (key === "name" || key === "type") ? el.value : parseFloat(el.value);
-  if (key === "type") drawTable();
-  run();
-}
-function setPM(key, el) { sc[cur].pm[key] = parseFloat(el.value); run(); }
-function pick(i) { cur = i; drawTable(); run(); }
-function addRow() { sc[cur].parts.push({ name: "New part", type: "mtbf", val: 10000, mttr: 8, wait: 0 }); drawTable(); run(); }
-function removeRow(i) { sc[cur].parts.splice(i, 1); drawTable(); run(); }
-function resetScenario() { sc[cur] = copy(DEFAULTS[cur]); drawTable(); run(); }
 
-// ================= MAIN: CHECK, CALCULATE, SHOW =================
-let last = null;
-function run() {
-  const target = parseFloat($("target").value) / 100;
-  const errs = check(sc[cur], true);
-  if (!(target > 0 && target < 1)) errs.push("Target availability must be between 0 and 100 %.");
-  $("target").classList.toggle("bad", !(target > 0 && target < 1));
-  $("msg").innerHTML = errs.join("<br>");
-  if (errs.length) { clear(); return; }
-  const r = evaluate(sc[cur]);
-  last = r;
-  showTable(r); showResults(r, target); showBars(r); showAdvice(r, target); showCompare(target);
+/* ---------- Editing ---------- */
+function buildRows() {
+  const sc = scenarios[shown];
+  byId("rows").innerHTML = sc.parts.map((p, i) => `<tr>
+    <td><input value="${safe(p.name)}" oninput="editPart(${i},'name',this)"></td>
+    <td><select onchange="editPart(${i},'kind',this)"><option value="mtbf"${p.kind === "mtbf" ? " selected" : ""}>MTBF</option>
+        <option value="rate"${p.kind === "rate" ? " selected" : ""}>&lambda;</option></select></td>
+    <td><input id="val${i}" type="number" step="any" value="${p.value}" oninput="editPart(${i},'value',this)"></td>
+    <td><input id="rep${i}" type="number" step="any" value="${p.repair}" oninput="editPart(${i},'repair',this)"></td>
+    <td><input id="wt${i}" type="number" step="any" value="${p.wait}" oninput="editPart(${i},'wait',this)"></td>
+    <td class="calc" id="mt${i}"></td><td class="calc" id="ai${i}"></td><td class="calc" id="st${i}"></td><td class="calc" id="ls${i}"></td>
+    <td class="screen-only"><button class="del" title="Delete this part" onclick="dropPart(${i})">&times;</button></td></tr>`).join("");
+  byId("pmEvery").value = sc.pm.every;
+  byId("pmHours").value = sc.pm.hours;
+  [0, 1].forEach((k) => byId("sw" + k).classList.toggle("active", k === shown));
+  byId("scenarioName").textContent = sc.title;
 }
-function clear() {
-  last = null;
-  ["Ai", "Aa", "Ao", "pill"].forEach((id) => $(id).textContent = "-");
-  $("pill").style.background = "#999"; $("gap").textContent = "";
-  $("ladder").innerHTML = ""; $("ladderLegend").innerHTML = ""; $("bars").innerHTML = ""; $("advice").innerHTML = "";
-  $("formula").textContent = "Fix the inputs above to see the results.";
-  sc[cur].parts.forEach((p, i) => ["o_mtbf", "o_a", "o_f", "o_d"].forEach((k) => { if ($(k + i)) $(k + i).textContent = "-"; }));
-  showCompare(parseFloat($("target").value) / 100);
+function editPart(i, field, box) {
+  const p = scenarios[shown].parts[i];
+  if (field === "kind") {
+    if (box.value !== p.kind && p.value > 0) p.value = +(1 / p.value).toPrecision(6);   // same part, other unit
+    p.kind = box.value; buildRows();
+  } else p[field] = field === "name" ? box.value : parseFloat(box.value);
+  refresh();
 }
-function showTable(r) {
-  r.parts.forEach((p, i) => {
-    $("o_mtbf" + i).textContent = fmt(p.mtbf, 0);
-    $("o_a" + i).textContent = (p.Ai * 100).toFixed(3) + " %";
-    $("o_f" + i).textContent = fmt(p.fy, 2);
-    $("o_d" + i).textContent = fmt(p.dt, 1);
+function editPm(field, box) { scenarios[shown].pm[field] = parseFloat(box.value); refresh(); }
+function showScenario(k) { shown = k; buildRows(); refresh(); }
+function newPart() { scenarios[shown].parts.push({ name: "New part", kind: "mtbf", value: 10000, repair: 8, wait: 0 }); buildRows(); refresh(); }
+function dropPart(i) { scenarios[shown].parts.splice(i, 1); buildRows(); refresh(); }
+function restoreDefaults() { scenarios[shown] = fromDefaults(shown); buildRows(); refresh(); }
+
+/* ---------- Drawing the results ---------- */
+function refresh() {
+  const goal = parseFloat(byId("goal").value) / 100;
+  const goalOk = goal > 0 && goal < 1;
+  byId("goal").classList.toggle("wrong", !goalOk);
+  const issues = findProblems(scenarios[shown], true);
+  if (!goalOk) issues.push("The target must be between 0 and 100%.");
+  byId("problems").innerHTML = issues.join("<br>");
+  if (issues.length) { blank(); drawVersus(goalOk ? goal : null); return; }
+  const u = computeUnit(scenarios[shown]);
+  byId("gauge").setAttribute("height", "180");
+  fillRows(u); drawGauge(u.Ao, goal); drawMeters(u, goal); drawYear(u); drawWorkings(u, goal);
+  drawChart(u); drawPriority(u); drawVersus(goal);
+}
+function blank() {
+  scenarios[shown].parts.forEach((p, i) => ["mt", "ai", "st", "ls"].forEach((k) => { const c = byId(k + i); if (c) c.textContent = ""; }));
+  ["gauge", "meters", "yearbar", "yearkey", "chart", "priority"].forEach((id) => byId(id).innerHTML = "");
+  byId("gauge").setAttribute("height", "0");
+  byId("workings").textContent = "Results are hidden until the highlighted boxes are corrected.";
+  byId("waitNote").textContent = "";
+}
+function fillRows(u) {
+  u.parts.forEach((p, i) => {
+    byId("mt" + i).textContent = num(p.mtbf, 0);
+    byId("ai" + i).textContent = asPct(p.Ai, 3);
+    byId("st" + i).textContent = num(p.stops, 2);
+    byId("ls" + i).textContent = num(p.lost, 1);
   });
 }
-function showResults(r, target) {
-  $("Ai").textContent = pct(r.Ai); $("Aa").textContent = pct(r.Aa); $("Ao").textContent = pct(r.Ao);
-  const ok = r.Ao >= target;
-  $("pill").textContent = ok ? "Meets target" : "Below target";
-  $("pill").style.background = ok ? "var(--ok)" : "var(--bad)";
-  // Downtime budget: Ao = 1 / (1 + x)  ->  allowed x = 1/target - 1
-  const allowed = (1 - target) * YEAR, now = (1 - r.Ao) * YEAR;
-  $("gap").textContent = ok ? `${fmt(allowed - now, 1)} h/yr spare in the budget`
-                            : `cut ${fmt(now - allowed, 1)} h/yr of downtime`;
-  // Ladder of a calendar year
-  const seg = [["Running", r.up, "var(--ink)"], ["Repair", r.R, "var(--repair)"], ["PM", r.P, "var(--pm)"], ["Waiting", r.W, "var(--wait)"]];
-  $("ladder").innerHTML = seg.map(([n, h, c]) =>
-    `<div style="flex:${h};background:${c}" title="${n}: ${fmt(h, 1)} h">${h / YEAR > 0.2 ? n + " " + fmt(h, 0) + " h" : ""}</div>`).join("");
-  $("ladderLegend").innerHTML = seg.map(([n, h, c]) => `<span style="--c:${c}">${n}: <b>${fmt(h, 1)} h</b> (${fmt(100 * h / YEAR, 2)} %)</span>`).join("");
-  $("formula").innerHTML =
-    `Unit failure rate &lambda; = &Sigma;&lambda;<sub>i</sub> = ${r.lam.toExponential(4)} /h &rarr; MTBF = 1/&lambda; = ${fmt(r.MTBF, 1)} h; ` +
-    `MTTR = &Sigma;&lambda;<sub>i</sub>MTTR<sub>i</sub>/&lambda; = ${fmt(r.MTTR, 2)} h<br>` +
-    `A<sub>i</sub> = ${fmt(r.MTBF, 1)} / (${fmt(r.MTBF, 1)} + ${fmt(r.MTTR, 2)}) = <b>${r.Ai.toFixed(5)}</b><br>` +
-    `PM: f<sub>pm</sub> = 1/${fmt(sc[cur].pm.interval || 0, 0)} h &rarr; MTBM = 1/(&lambda; + f<sub>pm</sub>) = ${fmt(r.MTBM, 1)} h; ` +
-    `M&#772; = ${fmt(r.Mbar, 2)} h &rarr; A<sub>a</sub> = <b>${r.Aa.toFixed(5)}</b><br>` +
-    `Waiting adds &Sigma;&lambda;<sub>i</sub>&middot;wait<sub>i</sub>/(&lambda; + f<sub>pm</sub>) &rarr; MDT = ${fmt(r.MDT, 2)} h &rarr; ` +
-    `A<sub>o</sub> = ${fmt(r.MTBM, 1)} / (${fmt(r.MTBM, 1)} + ${fmt(r.MDT, 2)}) = <b>${r.Ao.toFixed(5)}</b><br>` +
-    `Per year: ${fmt(r.F, 2)} failures, ${fmt(r.R, 1)} h repair + ${fmt(r.P, 1)} h PM + ${fmt(r.W, 1)} h waiting = ` +
-    `${fmt(r.R + r.P + r.W, 1)} h down. Check: 1 - ${fmt(r.R + r.P + r.W, 1)} / 8,760 = ${(1 - (r.R + r.P + r.W) / YEAR).toFixed(5)}`;
+// Half-circle gauge for Ao, scale 90-100 %, with a tick at the target
+function drawGauge(Ao, goal) {
+  const lo = 0.90, ang = (a) => Math.PI * (1 - Math.min(1, Math.max(0, (a - lo) / (1 - lo))));
+  const pt = (a, r) => [150 + r * Math.cos(ang(a)), 150 - r * Math.sin(ang(a))];
+  const arc = (a, r) => { const [x, y] = pt(a, r); return `M ${150 - r} 150 A ${r} ${r} 0 0 1 ${x.toFixed(1)} ${y.toFixed(1)}`; };
+  const [gx1, gy1] = pt(goal, 96), [gx2, gy2] = pt(goal, 134);
+  const met = Ao >= goal;
+  byId("gauge").innerHTML = `
+    <path d="${arc(1, 115)}" stroke="#e3e9ef" stroke-width="22" fill="none"/>
+    <path d="${arc(Ao, 115)}" stroke="${met ? "var(--good)" : "var(--poor)"}" stroke-width="22" fill="none"/>
+    <line x1="${gx1}" y1="${gy1}" x2="${gx2}" y2="${gy2}" stroke="var(--night)" stroke-width="3"/>
+    <text x="150" y="128" text-anchor="middle" font-size="34" font-weight="700" fill="var(--night)">${asPct(Ao)}</text>
+    <text x="150" y="150" text-anchor="middle" font-size="13" fill="var(--muted)">operational availability A&#8338;</text>
+    <text x="150" y="174" text-anchor="middle" font-size="13" font-weight="600" fill="${met ? "var(--good)" : "var(--poor)"}">
+      ${met ? "meets" : "misses"} the ${asPct(goal, 1)} target</text>
+    <text x="28" y="170" font-size="11" fill="var(--muted)">90%</text><text x="250" y="170" font-size="11" fill="var(--muted)">100%</text>`;
 }
-function showBars(r) {
-  const rows = [...r.parts].sort((a, b) => b.dt - a.dt);
-  const max = Math.max(...rows.map((p) => p.dt), r.P) || 1;
-  const total = r.R + r.P + r.W;
-  const bar = (lbl, segs, h) => `<div class="bar-row"><div class="lbl">${esc(lbl)}</div><div class="track">` +
-    segs.map(([v, c]) => `<i style="width:${100 * v / max}%;background:${c}"></i>`).join("") +
-    `</div><div class="val">${fmt(h, 1)} h (${fmt(100 * h / total, 1)} %)</div></div>`;
-  $("bars").innerHTML = rows.map((p) => bar(p.name, [[p.rep, "var(--repair)"], [p.waitH, "var(--wait)"]], p.dt)).join("") +
-    (r.P > 0 ? bar("Planned PM (whole unit)", [[r.P, "var(--pm)"]], r.P) : "");
+function drawMeters(u, goal) {
+  const lo = 0.90, w = (a) => Math.max(0, Math.min(100, (a - lo) / (1 - lo) * 100));
+  const rows = [["Inherent A<sub>i</sub> &nbsp;(repairs only)", u.Ai], ["Achieved A<sub>a</sub> &nbsp;(+ planned PM)", u.Aa],
+                ["Operational A<sub>o</sub> &nbsp;(+ waiting)", u.Ao]];
+  const budget = (1 - goal) * HOURS_PER_YEAR;
+  byId("meters").innerHTML = rows.map(([label, a]) => `<div><div class="head"><span>${label}</span><em>${asPct(a)}</em></div>
+      <div class="track"><div class="fill" style="width:${w(a)}%"></div><div class="goal" style="left:${w(goal)}%"></div></div></div>`).join("") +
+    `<div class="scale"><span>90%</span><span>red line = target</span><span>100%</span></div>
+     <p class="hint">Downtime allowed by the target: ${num(budget, 1)} h/yr. Downtime now: ${num(u.lost, 1)} h/yr ` +
+    (u.lost > budget ? `&rarr; <b>${num(u.lost - budget, 1)} h/yr must be removed.</b>` : `&rarr; ${num(budget - u.lost, 1)} h/yr to spare.`) + `</p>`;
 }
-function showAdvice(r, target) {
-  const total = r.R + r.W;           // corrective downtime only
-  const avgMttr = r.MTTR;
-  const out = [];
-  out.push(`Waiting is <b>${fmt(100 * r.W / (r.R + r.P + r.W), 0)} %</b> of all downtime. ` +
-    (r.Ao < target ? `If no part had to wait, A<sub>o</sub> would be ${pct(r.Aa)}.` : `The unit meets the ${pct(target, 1)} target.`));
-  [...r.parts].sort((a, b) => b.dt - a.dt).slice(0, 3).forEach((p) => {
-    const share = 100 * p.dt / total, waitShare = p.dt ? 100 * p.waitH / p.dt : 0, failShare = 100 * p.lam / r.lam;
-    let why, act;
-    if (waitShare >= 50) {
-      why = `waiting before the repair (${fmt(waitShare, 0)} % of its downtime)`;
-      act = "Keep a critical spare on site and prepare the repair kit, so the repair can start at once.";
-    } else if (p.mttr > avgMttr) {
-      why = `long repairs (${fmt(p.mttr, 0)} h each, unit average ${fmt(avgMttr, 1)} h)`;
-      act = "Plan the job before it fails: condition monitoring to give warning, written procedure, right tools.";
-    } else {
-      why = `frequent failures (${fmt(failShare, 0)} % of all failures)`;
-      act = "Find the root cause and add a condition check or a planned replacement to the PM plan.";
-    }
-    const gain = 1 / (1 + (r.rep + r.pm + r.wait) - p.lam * (p.mttr + p.wait)) - r.Ao;
-    out.push(`<b>${esc(p.name)}</b>: ${fmt(share, 1)} % of corrective downtime, mainly from ${why}. ${act} ` +
-      `Removing its downtime would add ${fmt(gain * 100, 2)} points to A<sub>o</sub>.`);
+function drawYear(u) {
+  const parts = [["Running", u.run, "var(--c-run)"], ["Repair", u.repair, "var(--c-fix)"], ["Planned PM", u.pm, "var(--c-pm)"], ["Waiting", u.wait, "var(--c-wait)"]];
+  byId("yearbar").innerHTML = parts.map(([n, h, c]) => `<div style="flex:${h};background:${c}" title="${n}: ${num(h, 1)} h"></div>`).join("");
+  byId("yearkey").innerHTML = parts.map(([n, h, c]) => `<span><i style="background:${c}"></i>${n} ${num(h, 1)} h (${num(100 * h / HOURS_PER_YEAR, 2)}%)</span>`).join("");
+}
+function drawWorkings(u, goal) {
+  const sc = scenarios[shown];
+  byId("workings").innerHTML = [
+    `&lambda; = &Sigma;&lambda;k = ${u.rate.toExponential(4)} per h &nbsp; MTBF = 1/&lambda; = ${num(u.MTBF, 1)} h &nbsp; MTTR = &Sigma;&lambda;k&middot;MTTRk / &lambda; = ${num(u.MTTR, 2)} h`,
+    `Ai = ${num(u.MTBF, 1)} / (${num(u.MTBF, 1)} + ${num(u.MTTR, 2)}) = ${u.Ai.toFixed(5)}`,
+    `MTBM = 1/(&lambda; + 1/${num(sc.pm.every || 0, 0)}) = ${num(u.MTBM, 1)} h &nbsp; M&#772; = ${num(u.Mbar, 2)} h &nbsp; Aa = ${u.Aa.toFixed(5)}`,
+    `MDT = M&#772; + waiting share = ${num(u.MDT, 2)} h &nbsp; Ao = ${num(u.MTBM, 1)} / (${num(u.MTBM, 1)} + ${num(u.MDT, 2)}) = ${u.Ao.toFixed(5)}`,
+    `Year: ${num(u.stops, 2)} stops; ${num(u.repair, 1)} h repair + ${num(u.pm, 1)} h PM + ${num(u.wait, 1)} h waiting = ${num(u.lost, 1)} h lost; ` +
+    `1 &minus; ${num(u.lost, 1)}/8,760 = ${(1 - u.lost / HOURS_PER_YEAR).toFixed(5)}`].join("<br>");
+}
+// Horizontal stacked bars drawn in SVG, longest first
+function drawChart(u) {
+  const items = [...u.parts].sort((a, b) => b.lost - a.lost).map((p) => [p.name, [[p.repairH, "var(--c-fix)"], [p.waitH, "var(--c-wait)"]], p.lost]);
+  if (u.pm > 0) items.push(["Planned PM (whole unit)", [[u.pm, "var(--c-pm)"]], u.pm]);
+  const W = 900, L = 200, R = 120, rowH = 26, max = Math.max(...items.map((x) => x[2])) || 1;
+  const svg = byId("chart");
+  svg.setAttribute("viewBox", `0 0 ${W} ${items.length * rowH + 6}`);
+  svg.innerHTML = items.map(([name, segs, total], r) => {
+    let x = L; const y = r * rowH + 4;
+    const bars = segs.map(([h, c]) => { const w = (W - L - R) * h / max; const s = `<rect x="${x}" y="${y}" width="${w}" height="17" fill="${c}"/>`; x += w; return s; }).join("");
+    return `<text x="${L - 8}" y="${y + 13}" text-anchor="end" font-size="13">${safe(name)}</text>${bars}
+            <text x="${x + 6}" y="${y + 13}" font-size="12.5" fill="var(--muted)">${num(total, 1)} h &middot; ${num(100 * total / u.lost, 1)}%</text>`;
+  }).join("");
+}
+// Priority list: every part, its main cause, an action and the gain from removing its waiting
+function drawPriority(u) {
+  const corrective = u.repair + u.wait;
+  const rows = [...u.parts].sort((a, b) => b.lost - a.lost).map((p, k) => {
+    const waitShare = p.lost ? p.waitH / p.lost : 0;
+    let tag, action;
+    if (waitShare >= 0.5) { tag = '<span class="tag t-wait">Waiting</span>'; action = "Hold a critical spare at the plant and pre-kit the job."; }
+    else if (p.repair > u.MTTR) { tag = '<span class="tag t-long">Long repair</span>'; action = "Get early warning from condition monitoring; plan and prepare the job."; }
+    else { tag = '<span class="tag t-often">Frequent failure</span>'; action = "Root-cause analysis; add a condition check or planned replacement."; }
+    return `<tr><td>${k + 1}. ${safe(p.name)}</td><td>${num(100 * p.lost / corrective, 1)}%</td><td>${num(100 * waitShare, 0)}%</td>
+      <td>${tag}</td><td style="text-align:left">${action}</td><td>${asPct(p.AoNoWait)}</td></tr>`;
   });
-  $("advice").innerHTML = out.map((t) => `<li>${t}</li>`).join("");
+  byId("priority").innerHTML = `<tr><th>Part (most hours lost first)</th><th>Share of corrective hours</th><th>Of which waiting</th>
+    <th>Main cause</th><th>Suggested action</th><th>A<sub>o</sub> without its waiting</th></tr>` + rows.join("");
+  byId("waitNote").innerHTML = `Waiting is ${num(100 * u.wait / u.lost, 0)}% of all hours lost. With no waiting at all, A<sub>o</sub> would equal A<sub>a</sub> = ${asPct(u.Aa)}.`;
 }
-function showCompare(target) {
-  const res = sc.map((s) => check(s, false).length ? null : evaluate(s));
-  const cell = (r, f) => r ? f(r) : "check inputs";
-  const rows = [
-    ["Inherent A<sub>i</sub>", (r) => pct(r.Ai)], ["Achieved A<sub>a</sub>", (r) => pct(r.Aa)],
-    ["Operational A<sub>o</sub>", (r) => "<b>" + pct(r.Ao) + "</b>"], ["Unit MTBF (h)", (r) => fmt(r.MTBF, 0)],
-    ["Failures per year", (r) => fmt(r.F, 2)], ["Repair (h/yr)", (r) => fmt(r.R, 1)], ["Waiting (h/yr)", (r) => fmt(r.W, 1)],
-    ["PM (h/yr)", (r) => fmt(r.P, 1)], ["Total downtime (h/yr)", (r) => fmt(r.R + r.P + r.W, 1)],
-    ["Target " + (target * 100).toFixed(1) + " %", (r) => r.Ao >= target ? "met" : "not met"]];
-  $("cmp").innerHTML = `<tr><th>Measure</th><th>${esc(sc[0].name)}</th><th>${esc(sc[1].name)}</th></tr>` +
-    rows.map(([n, f]) => `<tr><td style="text-align:left">${n}</td><td>${cell(res[0], f)}</td><td>${cell(res[1], f)}</td></tr>`).join("");
-  if (!res[0] || !res[1]) { $("cmpBars").innerHTML = ""; return; }
-  const max = Math.max(...res.map((r) => r.R + r.P + r.W));
-  $("cmpBars").innerHTML = "<h3 style='margin-top:0'>Downtime per year</h3>" + res.map((r, i) => {
-    const t = r.R + r.P + r.W;
-    return `<div class="bar-row"><div class="lbl" style="width:120px">${esc(sc[i].name)}</div><div class="track">` +
-      [[r.R, "var(--repair)"], [r.P, "var(--pm)"], [r.W, "var(--wait)"]].map(([v, c]) => `<i style="width:${100 * v / max}%;background:${c}"></i>`).join("") +
-      `</div><div class="val" style="width:70px">${fmt(t, 0)} h</div></div>`;
-  }).join("") + `<div class="legend"><span style="--c:var(--repair)">Repair</span><span style="--c:var(--pm)">Planned PM</span><span style="--c:var(--wait)">Waiting</span></div><p class="note">A<sub>o</sub> goes from ${pct(res[0].Ao)} to ${pct(res[1].Ao)}; downtime falls by ` +
-    `${fmt(100 * (1 - (res[1].R + res[1].P + res[1].W) / (res[0].R + res[0].P + res[0].W)), 0)} %.</p>`;
+// Both scenarios side by side, table plus grouped bars
+function drawVersus(goal) {
+  const res = scenarios.map((s) => findProblems(s, false).length ? null : computeUnit(s));
+  const v = (r, f) => (r ? f(r) : "fix inputs");
+  const lines = [["A<sub>i</sub>", (r) => asPct(r.Ai)], ["A<sub>a</sub>", (r) => asPct(r.Aa)], ["A<sub>o</sub>", (r) => `<b>${asPct(r.Ao)}</b>`],
+    ["Unit MTBF (h)", (r) => num(r.MTBF, 0)], ["Stops per year", (r) => num(r.stops, 2)], ["Repair (h/yr)", (r) => num(r.repair, 1)],
+    ["Waiting (h/yr)", (r) => num(r.wait, 1)], ["Planned PM (h/yr)", (r) => num(r.pm, 1)], ["Total hours lost per year", (r) => num(r.lost, 1)]];
+  if (goal) lines.push([`Target ${asPct(goal, 1)}`, (r) => (r.Ao >= goal ? "met" : "not met")]);
+  byId("versus").innerHTML = `<tr><th>Measure</th><th>${safe(scenarios[0].title)}</th><th>${safe(scenarios[1].title)}</th></tr>` +
+    lines.map(([n, f]) => `<tr><td>${n}</td><td>${v(res[0], f)}</td><td>${v(res[1], f)}</td></tr>`).join("");
+  const svg = byId("versusChart");
+  if (!res[0] || !res[1]) { svg.innerHTML = ""; return; }
+  const W = 460, H = 250, lo = 0.90, base = 210, top = 20, x0 = 50;
+  const y = (a) => base - (base - top) * Math.max(0, (a - lo) / (1 - lo));
+  const groups = [["Ai", "Ai"], ["Aa", "Aa"], ["Ao", "Ao"]];
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  let s = [0.90, 0.92, 0.94, 0.96, 0.98, 1].map((a) => `<line x1="${x0}" x2="${W - 10}" y1="${y(a)}" y2="${y(a)}" stroke="#e3e9ef"/>
+    <text x="${x0 - 6}" y="${y(a) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${Math.round(a * 100)}%</text>`).join("");
+  groups.forEach(([key, label], g) => {
+    const gx = x0 + 20 + g * 130;
+    res.forEach((r, k) => {
+      const a = r[key], bx = gx + k * 46;
+      s += `<rect x="${bx}" y="${y(a)}" width="40" height="${base - y(a)}" fill="${k ? "var(--good)" : "var(--c-wait)"}"/>
+            <text x="${bx + 20}" y="${y(a) - 5}" text-anchor="middle" font-size="11">${num(100 * a, 2)}</text>`;
+    });
+    s += `<text x="${gx + 43}" y="${base + 18}" text-anchor="middle" font-size="13">${label}</text>`;
+  });
+  if (goal) s += `<line x1="${x0}" x2="${W - 10}" y1="${y(goal)}" y2="${y(goal)}" stroke="var(--poor)" stroke-dasharray="5 4"/>`;
+  s += `<rect x="${x0 + 10}" y="${H - 16}" width="11" height="11" fill="var(--c-wait)"/><text x="${x0 + 26}" y="${H - 7}" font-size="12">${safe(scenarios[0].title)}</text>
+        <rect x="${x0 + 160}" y="${H - 16}" width="11" height="11" fill="var(--good)"/><text x="${x0 + 176}" y="${H - 7}" font-size="12">${safe(scenarios[1].title)}</text>`;
+  svg.innerHTML = s;
 }
 
-// ================= EXPORT =================
-// Writes both scenarios as a CSV file that opens in Excel
-function downloadCSV() {
-  const lines = [["Scenario", "Part", "Input", "MTBF or lambda", "MTTR (h)", "Waiting (h)", "MTBF (h)", "Ai of part",
-                  "Failures per year", "Repair h/yr", "Waiting h/yr"].join(",")];
-  sc.forEach((s) => {
-    if (check(s, false).length) return;
-    const r = evaluate(s);
-    r.parts.forEach((p) => lines.push([s.name, '"' + p.name.replace(/"/g, '""') + '"', p.type, p.val, p.mttr, p.wait,
-      p.mtbf.toFixed(1), p.Ai.toFixed(6), p.fy.toFixed(4), p.rep.toFixed(2), p.waitH.toFixed(2)].join(",")));
-    lines.push([s.name, "UNIT", "", "", r.MTTR.toFixed(3), "", r.MTBF.toFixed(1), "Ai=" + r.Ai.toFixed(6),
-      r.F.toFixed(4), r.R.toFixed(2), r.W.toFixed(2)].join(","));
-    lines.push([s.name, "UNIT", "Aa=" + r.Aa.toFixed(6), "Ao=" + r.Ao.toFixed(6), "", "", "", "", "", "PM h/yr=" + r.P.toFixed(2), ""].join(","));
+/* ---------- Export ---------- */
+function exportCsv() {
+  const q = (t) => `"${String(t).replace(/"/g, '""')}"`;
+  const out = [["Scenario", "Part", "Given as", "Input value", "MTTR h", "Waiting h", "MTBF h", "Ai part", "Stops/yr", "Repair h/yr", "Waiting h/yr", "Lost h/yr"].join(",")];
+  scenarios.forEach((sc) => {
+    if (findProblems(sc, false).length) return;
+    const u = computeUnit(sc);
+    u.parts.forEach((p) => out.push([q(sc.title), q(p.name), p.kind, p.value, p.repair, p.wait, p.mtbf.toFixed(1), p.Ai.toFixed(6),
+      p.stops.toFixed(4), p.repairH.toFixed(2), p.waitH.toFixed(2), p.lost.toFixed(2)].join(",")));
+    out.push([q(sc.title), q("Whole unit"), "", "", u.MTTR.toFixed(3), "", u.MTBF.toFixed(1), u.Ai.toFixed(6),
+      u.stops.toFixed(4), u.repair.toFixed(2), u.wait.toFixed(2), u.lost.toFixed(2)].join(","));
+    out.push([q(sc.title), q("Aa / Ao / PM h/yr"), "", "", "", "", "", u.Aa.toFixed(6), u.Ao.toFixed(6), u.pm.toFixed(2), "", ""].join(","));
   });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
-  a.download = "hp_pump_availability_results.csv";
-  a.click();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([out.join("\r\n")], { type: "text/csv" }));
+  link.download = "swro_hp_pump_availability.csv";
+  link.click();
 }
 
-// ================= START =================
-drawTable();
-run();
+buildRows();
+refresh();
 </script>
 </body>
 </html>
