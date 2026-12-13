@@ -13,7 +13,7 @@ IE 490 Maintenance Engineering, Industrial Engineering Department, King Saud Uni
   - Inherent: `Ai = MTBF / (MTBF + MTTR)`
   - Achieved: `Aa = MTBM / (MTBM + M̄)` (adds planned PM)
   - Operational: `Ao = MTBM / (MTBM + MDT)` (adds waiting for spares, permits and people)
-- Shows where the downtime comes from, checks the result against a target, gives recommendations for the top three parts, and compares current practice with the RCM tasks from our major assignment.
+- Splits a year into running, repair, PM and waiting hours, checks the result against a target, ranks every part in a priority list (tagged Waiting, Long repair or Frequent failure), and compares current practice with the RCM tasks from our major assignment.
 
 ## Files
 
